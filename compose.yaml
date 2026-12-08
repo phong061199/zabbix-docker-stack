@@ -1,0 +1,139 @@
+services:
+  mysql-server:
+    image: mysql:8.0
+    container_name: zbx-mysql
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 640m
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_bin
+      - --log-bin-trust-function-creators=1
+      - --skip-log-bin
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-chunk-size=64M
+      - --innodb-buffer-pool-size=192M
+      - --innodb-log-buffer-size=8M
+      - --max-connections=60
+      - --table-open-cache=512
+      - --table-definition-cache=512
+      - --tmp-table-size=16M
+      - --max-heap-table-size=16M
+      - --temptable-max-ram=64M
+      - --temptable-max-mmap=64M
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: ${TZ}
+    volumes:
+      - ./mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  zabbix-server:
+    image: zabbix/zabbix-server-mysql:${ZBX_VERSION}
+    container_name: zbx-server
+    restart: unless-stopped
+    mem_limit: 384m
+    memswap_limit: 512m
+    depends_on:
+      mysql-server:
+        condition: service_healthy
+    environment:
+      DB_SERVER_HOST: mysql-server
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: ${TZ}
+      ZBX_CACHESIZE: 32M
+      ZBX_HISTORYCACHESIZE: 8M
+      ZBX_HISTORYINDEXCACHESIZE: 4M
+      ZBX_TRENDCACHESIZE: 4M
+      ZBX_TRENDFUNCTIONCACHESIZE: 4M
+      ZBX_VALUECACHESIZE: 8M
+      ZBX_STARTPOLLERS: 2
+      ZBX_STARTAGENTPOLLERS: 1
+      ZBX_STARTHTTPAGENTPOLLERS: 1
+      ZBX_STARTSNMPPOLLERS: 1
+      ZBX_STARTPREPROCESSORS: 4
+      ZBX_STARTHISTORYPOLLERS: 2
+      ZBX_STARTTRAPPERS: 2
+      ZBX_STARTPINGERS: 1
+      ZBX_STARTDISCOVERERS: 1
+      ZBX_STARTDBSYNCERS: 2
+      ZBX_STARTALERTERS: 1
+      ZBX_STARTLLDPROCESSORS: 1
+      ZBX_STARTPROXYPOLLERS: 0
+      ZBX_STARTODBCPOLLERS: 0
+      ZBX_STARTBROWSERPOLLERS: 0
+      ZBX_MAXHOUSEKEEPERDELETE: 5000
+    ports:
+      - "10051:10051"
+    volumes:
+      - ./alertscripts:/usr/lib/zabbix/alertscripts
+      - ./externalscripts:/usr/lib/zabbix/externalscripts
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-mysql:${ZBX_VERSION}
+    container_name: zbx-web
+    restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 384m
+    depends_on:
+      - zabbix-server
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: mysql-server
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      PHP_TZ: ${TZ}
+      PHP_FPM_PM: dynamic
+      PHP_FPM_PM_MAX_CHILDREN: 8
+      PHP_FPM_PM_START_SERVERS: 2
+      PHP_FPM_PM_MIN_SPARE_SERVERS: 1
+      PHP_FPM_PM_MAX_SPARE_SERVERS: 3
+      PHP_FPM_PM_MAX_REQUESTS: 500
+      ZBX_MEMORYLIMIT: 128M
+    ports:
+      - "0611:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  zabbix-agent:
+    image: zabbix/zabbix-agent2:${ZBX_VERSION}
+    container_name: zbx-agent
+    restart: unless-stopped
+    mem_limit: 128m
+    memswap_limit: 128m
+    depends_on:
+      - zabbix-server
+    environment:
+      ZBX_HOSTNAME: "Zabbix server"
+      ZBX_SERVER_HOST: zabbix-server
+      GOMEMLIMIT: 64MiB
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
